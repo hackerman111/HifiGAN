@@ -1,4 +1,4 @@
-import torch
+from torch.nn.utils.rnn import pad_sequence
 
 
 def collate_fn(dataset_items: list[dict]):
@@ -14,12 +14,16 @@ def collate_fn(dataset_items: list[dict]):
             of the tensors.
     """
 
-    result_batch = {}
+    audio_sequences = [elem["data_object"].squeeze(0) for elem in dataset_items]
+    audio_sequences = [elem["labels"] for elem in dataset_items]
 
-    # example of collate_fn
-    result_batch["data_object"] = torch.vstack(
-        [elem["data_object"] for elem in dataset_items]
-    )
-    result_batch["labels"] = torch.tensor([elem["labels"] for elem in dataset_items])
+    result_batch = {
+        "data_object": pad_sequence(
+            audio_sequences,
+            batch_first=True,
+            padding_value=0,
+        ),
+        "labels": pad_sequence(audio_sequences, batch_first=True),
+    }
 
     return result_batch

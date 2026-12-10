@@ -1,8 +1,7 @@
 import logging
 import random
-from typing import List
 
-import torch
+import torchaudio
 from torch.utils.data import Dataset
 
 logger = logging.getLogger(__name__)
@@ -36,7 +35,7 @@ class BaseDataset(Dataset):
         self._assert_index_is_valid(index)
 
         index = self._shuffle_and_limit_index(index, limit, shuffle_index)
-        self._index: List[dict] = index
+        self._index: list[dict] = index
 
         self.instance_transforms = instance_transforms
 
@@ -56,11 +55,9 @@ class BaseDataset(Dataset):
                 (a single dataset element).
         """
         data_dict = self._index[ind]
-        data_path = data_dict["path"]
-        data_object = self.load_object(data_path)
-        data_label = data_dict["label"]
+        audio = self.load_object(data_dict["wav"])
 
-        instance_data = {"data_object": data_object, "labels": data_label}
+        instance_data = {"data_object": audio, "labels": audio}
         instance_data = self.preprocess_data(instance_data)
 
         return instance_data
@@ -80,8 +77,12 @@ class BaseDataset(Dataset):
         Returns:
             data_object (Tensor):
         """
-        data_object = torch.load(path)
-        return data_object
+        audio, sample_rate = torchaudio.load(path)
+        if audio.shape[0] != 1:
+            raise ValueError(
+                f"Expected mono audio, got {audio.shape[0]} channels for {path}"
+            )
+        return audio.squeeze(0)
 
     def preprocess_data(self, instance_data):
         """
@@ -105,9 +106,7 @@ class BaseDataset(Dataset):
         return instance_data
 
     @staticmethod
-    def _filter_records_from_dataset(
-        index: list,
-    ) -> list:
+    def _filter_records_from_dataset(index: list, len: int) -> list:
         """
         Filter some of the elements from the dataset depending on
         some condition.
@@ -124,8 +123,7 @@ class BaseDataset(Dataset):
                 the dataset that satisfied the condition. The dict has
                 required metadata information, such as label and object path.
         """
-        # Filter logic
-        pass
+        return [i for i in index if i["len"] <= len]
 
     @staticmethod
     def _assert_index_is_valid(index):
@@ -134,17 +132,18 @@ class BaseDataset(Dataset):
         conditions.
 
         Args:
-            index (list[dict]): list, containing dict for each element of
-                the dataset. The dict has required metadata information,
-                such as label and object path.
+            index (list[dict]): list of LJSpeech records containing a waveform
+                path, its duration, and normalized text.
         """
         for entry in index:
-            assert "path" in entry, (
-                "Each dataset item should include field 'path'" " - path to audio file."
+            assert "wav" in entry, (
+                "Each dataset item should include field 'wav' - path to audio file."
             )
-            assert "label" in entry, (
-                "Each dataset item should include field 'label'"
-                " - object ground-truth label."
+            assert "len" in entry, (
+                "Each dataset item should include field 'len' - audio duration."
+            )
+            assert "norm_text" in entry, (
+                "Each dataset item should include field 'norm_text' - normalized text."
             )
 
     @staticmethod
@@ -164,7 +163,7 @@ class BaseDataset(Dataset):
                 of the dataset. The dict has required metadata information,
                 such as label and object path.
         """
-        return sorted(index, key=lambda x: x["KEY_FOR_SORTING"])
+        return sorted(index, key=lambda x: x["len"])
 
     @staticmethod
     def _shuffle_and_limit_index(index, limit, shuffle_index):
