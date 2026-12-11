@@ -67,13 +67,21 @@ class Trainer(BaseTrainer):
             mode (str): train or inference. Defines which logging
                 rules to apply.
         """
-        # method to log data from you batch
-        # such as audio, text or images, for example
+        if self.writer is None:
+            return
 
-        # logging scheme might be different for different partitions
-        if mode == "train":  # the method is called only every self.log_step steps
-            # Log Stuff
-            pass
-        else:
-            # Log Stuff
-            pass
+        generated = batch.get("fake_audio")
+        if generated is None:
+            return
+
+        target = batch.get("audio")
+        if target is None:
+            target = batch.get("labels")
+
+        sample_rate = int(self.config.writer.get("audio_sample_rate", 22050))
+        generated = generated[0].detach().float().cpu().squeeze()
+        self.writer.add_audio("generated", generated, sample_rate=sample_rate)
+
+        if target is not None:
+            target = target[0].detach().float().cpu().squeeze()
+            self.writer.add_audio("reference", target, sample_rate=sample_rate)

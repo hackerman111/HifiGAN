@@ -1,5 +1,3 @@
-from src.model.baseline_model import BaselineModel
+from src.model.HiFiGan import Descriptor, Generator
 
-__all__ = [
-    "BaselineModel",
-]
+__all__ = ["Descriptor", "Generator"]

@@ -1,21 +1,15 @@
 device: "auto"
-train: # metrics that are calculated during training
-  - _target_: src.metrics.ExampleMetric
-    metric:
-      _target_: torchmetrics.classification.MulticlassAccuracy
-      num_classes: 10
+train: []
+inference:
+  - _target_: src.metrics.NISQAMetric
+    sample_rate: 22050
     device: ${metrics.device}
-    name: "TRAIN_MulticlassAccuracy" # just an example to see difference
-inference: # metrics that are calculated during inference (eval)
-  - _target_: src.metrics.ExampleMetric
-    metric:
-      _target_: torchmetrics.classification.MulticlassAccuracy
-      num_classes: 10
+    name: "NISQA_MOS"
+  - _target_: src.metrics.UTMOSMetric
+    sample_rate: 22050
     device: ${metrics.device}
-    name: "MulticlassAccuracy"
-  - _target_: src.metrics.ExampleMetric
-    metric:
-      _target_: torchmetrics.classification.MulticlassAccuracy
-      num_classes: 10
+    name: "UTMOS"
+  - _target_: src.metrics.WVMOSMetric
+    sample_rate: 22050
     device: ${metrics.device}
-    name: "MulticlassAccuracy2.0"
+    name: "WVMOS"
