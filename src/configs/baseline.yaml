@@ -4,6 +4,7 @@ defaults:
   - metrics: example
   - datasets: example
   - dataloader: example
+  - gan: null
   - transforms: example
   - _self_
 optimizer:

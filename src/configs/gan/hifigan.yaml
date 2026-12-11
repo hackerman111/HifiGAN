@@ -1,0 +1,15 @@
+# @package _global_
+gan:
+  discriminator:
+    _target_: src.model.Descriptor
+  generator_loss:
+    _target_: src.loss.HifiGANGeneratorLoss
+    lambda_fm: 2.0
+    lambda_mel: 45.0
+  discriminator_loss:
+    _target_: src.loss.HifiGANDescriptorLoss
+  optimizer: ${optimizer}
+  lr_scheduler: ${lr_scheduler}
+  segment_size: 8192
+writer:
+  loss_names: [loss, loss_d, loss_adv, loss_fm, loss_mel]

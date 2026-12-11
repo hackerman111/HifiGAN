@@ -1,3 +1,8 @@
+from random import randint
+
+import torch
+from omegaconf import OmegaConf
+
 from src.metrics.tracker import MetricTracker
 from src.trainer.base_trainer import BaseTrainer
 
@@ -85,3 +90,144 @@ class Trainer(BaseTrainer):
         if target is not None:
             target = target[0].detach().float().cpu().squeeze()
             self.writer.add_audio("reference", target, sample_rate=sample_rate)
+
+
+class HiFiGANTrainer(Trainer):
+    """Train a vocoder with a discriminator that returns scores and layer features."""
+
+    def __init__(
+        self,
+        *,
+        discriminator,
+        discriminator_criterion,
+        discriminator_optimizer,
+        mel_transform,
+        discriminator_scheduler=None,
+        segment_size=8192,
+        **kwargs,
+    ):
+        self.discriminator = discriminator
+        self.discriminator_criterion = discriminator_criterion
+        self.discriminator_optimizer = discriminator_optimizer
+        self.discriminator_scheduler = discriminator_scheduler
+        self.mel_transform = mel_transform
+        self.hop_length = mel_transform.config.hop_length
+        if segment_size <= 0 or segment_size % self.hop_length:
+            raise ValueError("segment_size must be a positive multiple of hop_length")
+        self.segment_size = segment_size
+        super().__init__(**kwargs)
+
+    def _audio_segment(self, batch):
+        audio = batch["labels"]
+        if audio.ndim == 2:
+            audio = audio.unsqueeze(1)
+        if audio.ndim != 3 or audio.size(1) != 1:
+            raise ValueError("Expected mono audio in labels with shape [B, T] or [B, 1, T]")
+
+        lengths = batch.get("audio_lengths")
+        available = audio.size(-1) if lengths is None else int(lengths.min())
+        size = min(self.segment_size, available)
+        size -= size % self.hop_length
+        if size <= self.mel_transform.config.n_fft // 2:
+            raise ValueError("The audio segment is too short for the mel transform")
+        start = randint(0, available - size) if self.is_train else 0
+        return audio[..., start : start + size]
+
+    def _update_discriminator(self, audio, generated):
+        self.discriminator.train()
+        self.discriminator_optimizer.zero_grad(set_to_none=True)
+        real_score, _ = self.discriminator(audio)
+        fake_score, _ = self.discriminator(generated.detach())
+        loss_d = self.discriminator_criterion(real_score, fake_score)
+        loss_d.backward()
+        self.discriminator_optimizer.step()
+        self.discriminator_optimizer.zero_grad(set_to_none=True)
+        return loss_d.detach()
+
+    def _generator_losses(self, audio, generated, real_mel):
+        discriminator = self.discriminator
+        was_training = discriminator.training
+        trainable = [param for param in discriminator.parameters() if param.requires_grad]
+        discriminator.eval().requires_grad_(False)
+        try:
+            with torch.no_grad():
+                real_score, real_feat = discriminator(audio)
+            fake_score, fake_feat = discriminator(generated)
+            fake_mel = self.mel_transform(generated.squeeze(1))
+            losses = self.criterion(fake_score, real_feat, fake_feat, real_mel, fake_mel)
+            if self.is_train:
+                losses["loss"].backward()
+            else:
+                losses["loss_d"] = self.discriminator_criterion(real_score, fake_score)
+        finally:
+            for param in trainable:
+                param.requires_grad_(True)
+            discriminator.train(was_training)
+        return losses
+
+    def process_batch(self, batch, metrics: MetricTracker):
+        batch = self.transform_batch(self.move_batch_to_device(batch))
+        audio = self._audio_segment(batch)
+
+        with torch.set_grad_enabled(self.is_train):
+            with torch.no_grad():
+                real_mel = self.mel_transform(audio.squeeze(1))
+            if self.is_train:
+                self.optimizer.zero_grad(set_to_none=True)
+            n_frames = audio.size(-1) // self.hop_length
+            generated = self.model(real_mel[..., :n_frames])
+            if generated.shape != audio.shape:
+                raise ValueError(
+                    f"Generator returned {generated.shape}, expected {audio.shape}"
+                )
+            if self.is_train:
+                loss_d = self._update_discriminator(audio, generated)
+            losses = self._generator_losses(audio, generated, real_mel)
+            if self.is_train:
+                losses["loss_d"] = loss_d
+                self._clip_grad_norm()
+                self.optimizer.step()
+                if self.lr_scheduler is not None:
+                    self.lr_scheduler.step()
+                if self.discriminator_scheduler is not None:
+                    self.discriminator_scheduler.step()
+
+        batch.update({name: loss.detach() for name, loss in losses.items()})
+        batch.update(audio=audio, fake_audio=generated.detach())
+        partition = "train" if self.is_train else "inference"
+        with torch.no_grad():
+            for name in self.config.writer.loss_names:
+                metrics.update(name, batch[name].item(), n=audio.size(0))
+            for metric in self.metrics[partition]:
+                metrics.update(metric.name, metric(**batch))
+        return batch
+
+    def _checkpoint_state(self, epoch):
+        state = super()._checkpoint_state(epoch)
+        state.update(
+            config=OmegaConf.to_container(self.config, resolve=True),
+            discriminator=self.discriminator.state_dict(),
+            discriminator_optimizer=self.discriminator_optimizer.state_dict(),
+        )
+        if state["monitor_best"] is not None:
+            state["monitor_best"] = float(state["monitor_best"])
+        if self.discriminator_scheduler is not None:
+            state["discriminator_scheduler"] = self.discriminator_scheduler.state_dict()
+        return state
+
+    def _restore_additional_checkpoint_state(self, checkpoint):
+        self.discriminator.load_state_dict(checkpoint["discriminator"])
+        saved_gan = checkpoint["config"].get("gan") or {}
+        current_gan = self.config.get("gan") or {}
+        if saved_gan.get("optimizer") == current_gan.get("optimizer"):
+            self.discriminator_optimizer.load_state_dict(
+                checkpoint["discriminator_optimizer"]
+            )
+            if (
+                self.discriminator_scheduler is not None
+                and "discriminator_scheduler" in checkpoint
+                and saved_gan.get("lr_scheduler") == current_gan.get("lr_scheduler")
+            ):
+                self.discriminator_scheduler.load_state_dict(
+                    checkpoint["discriminator_scheduler"]
+                )
