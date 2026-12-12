@@ -6,6 +6,7 @@ gan:
     _target_: src.loss.HifiGANGeneratorLoss
     lambda_fm: 2.0
     lambda_mel: 45.0
+    lambda_stft: 0.0
   discriminator_loss:
     _target_: src.loss.HifiGANDescriptorLoss
   optimizer: ${optimizer}
