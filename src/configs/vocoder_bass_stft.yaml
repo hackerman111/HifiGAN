@@ -1,0 +1,24 @@
+defaults:
+  - vocoder_bass
+  - _self_
+
+datasets:
+  train:
+    waveform_transform:
+      probability: 0.5
+      semitones: [-6, -8, -8, -8, -8]
+  val_low:
+    waveform_transform:
+      semitones: [-8]
+
+gan:
+  generator_loss:
+    lambda_stft: 0.5
+
+trainer:
+  n_epochs: 360
+  monitor: min val_low_loss_stft
+
+writer:
+  run_name: hifigan-bass-stft
+  loss_names: [loss, loss_d, loss_adv, loss_fm, loss_mel, loss_stft]

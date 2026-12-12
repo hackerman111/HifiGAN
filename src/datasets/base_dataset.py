@@ -1,7 +1,8 @@
 import logging
 import random
 
-import torchaudio
+import soundfile as sf
+import torch
 from torch.utils.data import Dataset
 
 logger = logging.getLogger(__name__)
@@ -77,7 +78,8 @@ class BaseDataset(Dataset):
         Returns:
             data_object (Tensor):
         """
-        audio, sample_rate = torchaudio.load(path)
+        samples, sample_rate = sf.read(path, dtype="float32", always_2d=True)
+        audio = torch.from_numpy(samples.T.copy())
         if audio.shape[0] != 1:
             raise ValueError(
                 f"Expected mono audio, got {audio.shape[0]} channels for {path}"

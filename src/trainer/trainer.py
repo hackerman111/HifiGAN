@@ -1,10 +1,14 @@
+from pathlib import Path
 from random import randint
 
+import soundfile as sf
 import torch
+from hydra.utils import to_absolute_path
 from omegaconf import OmegaConf
 
 from src.metrics.tracker import MetricTracker
 from src.trainer.base_trainer import BaseTrainer
+from src.trainer.inferencer import HiFiGANInferencer
 
 
 class Trainer(BaseTrainer):
@@ -116,13 +120,98 @@ class HiFiGANTrainer(Trainer):
             raise ValueError("segment_size must be a positive multiple of hop_length")
         self.segment_size = segment_size
         super().__init__(**kwargs)
+        self.train_generator = self.model
+        if self.cfg_trainer.get("compile_generator", False):
+            self.train_generator = torch.compile(self.model)
+        self.test_audio_log_period = max(
+            1, int(self.cfg_trainer.get("test_audio_log_period", 1))
+        )
+        self.test_audio_references_logged = False
+        self.test_audio_samples = self._load_test_audio_samples()
+
+    def _load_test_audio_samples(self):
+        if self.writer is None:
+            return []
+
+        audio_dir = self.cfg_trainer.get("test_audio_dir", "test_data/gt_audio")
+        if audio_dir is None:
+            return []
+
+        audio_dir = Path(to_absolute_path(str(audio_dir)))
+        if not audio_dir.is_dir():
+            self.logger.warning(
+                "Test audio directory %s was not found; W&B test audio logging is disabled.",
+                audio_dir,
+            )
+            return []
+
+        audio_files = sorted(audio_dir.glob("*.wav"))
+        if not audio_files:
+            self.logger.warning(
+                "No WAV files found in %s; W&B test audio logging is disabled.",
+                audio_dir,
+            )
+            return []
+
+        samples = []
+        for path in audio_files:
+            waveform, sample_rate = sf.read(path, dtype="float32", always_2d=True)
+            audio = torch.from_numpy(waveform.T.copy())
+            samples.append((path.stem, audio, sample_rate))
+        self.logger.info(
+            "Loaded %d test audio file(s) from %s for W&B playback.",
+            len(samples),
+            audio_dir,
+        )
+        return samples
+
+    def _log_test_audio(self, epoch):
+        if not self.test_audio_samples or epoch % self.test_audio_log_period != 0:
+            return
+
+        self.writer.set_step(epoch * self.epoch_len, mode="test_data")
+        inferencer = HiFiGANInferencer(self.model, self.mel_transform, self.device)
+        audio_items = []
+        for name, reference, sample_rate in self.test_audio_samples:
+            if not self.test_audio_references_logged:
+                audio_items.append((f"reference/{name}", reference, sample_rate))
+            generated = inferencer.reconstruct(reference, sample_rate)
+            audio_items.append((f"generated/{name}", generated, sample_rate))
+
+        if hasattr(self.writer, "add_audios"):
+            self.writer.add_audios(audio_items)
+        else:
+            for audio_name, audio, sample_rate in audio_items:
+                self.writer.add_audio(audio_name, audio, sample_rate=sample_rate)
+        self.test_audio_references_logged = True
+
+    def _train_epoch(self, epoch):
+        logs = super()._train_epoch(epoch)
+        self._log_test_audio(epoch)
+        return logs
+
+    def _log_batch(self, batch_idx, batch, mode="train"):
+        if mode == "train" or self.writer is None:
+            return super()._log_batch(batch_idx, batch, mode)
+
+        reference = batch["labels"][0].reshape(1, -1)
+        lengths = batch.get("audio_lengths")
+        if lengths is not None:
+            reference = reference[..., : int(lengths[0])]
+        inferencer = HiFiGANInferencer(self.model, self.mel_transform, self.device)
+        generated = inferencer.reconstruct(reference, self.mel_transform.config.sr)
+        super()._log_batch(
+            batch_idx, {"audio": reference, "fake_audio": generated}, mode
+        )
 
     def _audio_segment(self, batch):
         audio = batch["labels"]
         if audio.ndim == 2:
             audio = audio.unsqueeze(1)
         if audio.ndim != 3 or audio.size(1) != 1:
-            raise ValueError("Expected mono audio in labels with shape [B, T] or [B, 1, T]")
+            raise ValueError(
+                "Expected mono audio in labels with shape [B, T] or [B, 1, T]"
+            )
 
         lengths = batch.get("audio_lengths")
         available = audio.size(-1) if lengths is None else int(lengths.min())
@@ -147,14 +236,21 @@ class HiFiGANTrainer(Trainer):
     def _generator_losses(self, audio, generated, real_mel):
         discriminator = self.discriminator
         was_training = discriminator.training
-        trainable = [param for param in discriminator.parameters() if param.requires_grad]
+        trainable = [
+            param for param in discriminator.parameters() if param.requires_grad
+        ]
         discriminator.eval().requires_grad_(False)
         try:
             with torch.no_grad():
                 real_score, real_feat = discriminator(audio)
             fake_score, fake_feat = discriminator(generated)
             fake_mel = self.mel_transform(generated.squeeze(1))
-            losses = self.criterion(fake_score, real_feat, fake_feat, real_mel, fake_mel)
+            audio_kwargs = {}
+            if getattr(self.criterion, "lambda_stft", 0.0):
+                audio_kwargs = {"real_audio": audio, "fake_audio": generated}
+            losses = self.criterion(
+                fake_score, real_feat, fake_feat, real_mel, fake_mel, **audio_kwargs
+            )
             if self.is_train:
                 losses["loss"].backward()
             else:
@@ -175,7 +271,8 @@ class HiFiGANTrainer(Trainer):
             if self.is_train:
                 self.optimizer.zero_grad(set_to_none=True)
             n_frames = audio.size(-1) // self.hop_length
-            generated = self.model(real_mel[..., :n_frames])
+            generator = self.train_generator if self.is_train else self.model
+            generated = generator(real_mel[..., :n_frames])
             if generated.shape != audio.shape:
                 raise ValueError(
                     f"Generator returned {generated.shape}, expected {audio.shape}"

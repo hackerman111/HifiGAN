@@ -1,0 +1,22 @@
+defaults:
+  - baseline
+  - override /model: hifigan
+  - override /gan: hifigan
+  - override /datasets: ljspeech
+  - override /transforms: none
+  - override /metrics: loss_only
+  - _self_
+
+trainer:
+  device_tensors: [labels]
+  monitor: min val_loss_mel
+  compile_generator: false
+  test_audio_dir: test_data/gt_audio
+  test_audio_log_period: 1
+dataloader:
+  batch_size: 2
+writer:
+  project_name: hifigan
+  run_name: hifigan
+  mode: online
+  log_checkpoints: true

@@ -1,8 +1,103 @@
+from pathlib import Path
+
+import soundfile as sf
 import torch
+import torchaudio
+from hydra.utils import instantiate, to_absolute_path
+from torch.nn import functional as F
 from tqdm.auto import tqdm
 
 from src.metrics.tracker import MetricTracker
 from src.trainer.base_trainer import BaseTrainer
+from src.transforms import MelSpectrogram, MelSpectrogramConfig
+
+
+class HiFiGANInferencer:
+    def __init__(self, generator, mel_transform, device):
+        self.generator = generator.to(device).eval()
+        self.mel_transform = mel_transform.to(device)
+        self.device = device
+
+    @classmethod
+    def from_config(cls, config):
+        settings = config.inferencer
+        device = settings.device
+        if device == "auto":
+            device = "cuda" if torch.cuda.is_available() else "cpu"
+        checkpoint = torch.load(
+            to_absolute_path(settings.from_pretrained),
+            map_location="cpu",
+            weights_only=True,
+        )
+        generator = instantiate(config.model)
+        generator.load_state_dict(checkpoint.get("state_dict", checkpoint))
+        saved_config = checkpoint.get("config") or {}
+        mel_options = (saved_config.get("gan") or {}).get("mel", settings.mel)
+        return cls(
+            generator, MelSpectrogram(MelSpectrogramConfig(**mel_options)), device
+        )
+
+    @torch.inference_mode()
+    def synthesize(self, mel):
+        return self.generator(mel.to(self.device)).float().cpu().clamp(-1, 1)
+
+    @torch.inference_mode()
+    def reconstruct(self, audio, sample_rate):
+        config = self.mel_transform.config
+        n_samples = audio.size(-1)
+        if n_samples == 0:
+            raise ValueError("Cannot reconstruct empty audio")
+        audio = audio.mean(dim=0, keepdim=True).to(self.device)
+        if sample_rate != config.sr:
+            audio = torchaudio.functional.resample(audio, sample_rate, config.sr)
+
+        length = audio.size(-1)
+        hop = config.hop_length
+        minimum = max(length, config.n_fft // 2 + 1)
+        n_frames = (minimum + hop - 1) // hop
+        padded_length = n_frames * hop
+        audio = F.pad(audio, (0, padded_length - length))
+        mel = self.mel_transform(audio)[..., :n_frames]
+        generated = self.generator(mel)
+        if generated.shape != (1, 1, padded_length):
+            raise ValueError(
+                f"Generator returned {generated.shape}, expected (1, 1, {padded_length})"
+            )
+
+        generated = generated[0, :, :length].float().cpu()
+        if sample_rate != config.sr:
+            generated = torchaudio.functional.resample(
+                generated, config.sr, sample_rate
+            )
+        return generated[..., :n_samples].clamp(-1, 1)
+
+    def run_inference(self, input_path, output_dir):
+        source = Path(input_path)
+        output_dir = Path(output_dir)
+        if source.is_file() and source.suffix.lower() == ".wav":
+            files = [source]
+        elif source.is_dir():
+            files = sorted(
+                path
+                for path in source.iterdir()
+                if path.is_file() and path.suffix.lower() == ".wav"
+            )
+        else:
+            raise ValueError(f"Expected a WAV file or directory: {source}")
+        if not files:
+            raise ValueError(f"No WAV files in {source}")
+
+        inputs = {path.resolve() for path in files}
+        outputs = [output_dir / path.name for path in files]
+        if any(path.resolve() in inputs for path in outputs):
+            raise ValueError("Output directory would overwrite an input WAV")
+        output_dir.mkdir(parents=True, exist_ok=True)
+        for path, output in zip(files, outputs, strict=True):
+            samples, sample_rate = sf.read(path, dtype="float32", always_2d=True)
+            audio = torch.from_numpy(samples.T.copy())
+            generated = self.reconstruct(audio, sample_rate)
+            sf.write(output, generated.squeeze(0).numpy(), sample_rate)
+        return outputs
 
 
 class Inferencer(BaseTrainer):

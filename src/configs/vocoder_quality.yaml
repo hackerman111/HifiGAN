@@ -1,0 +1,29 @@
+defaults:
+  - vocoder
+  - _self_
+
+optimizer:
+  _target_: torch.optim.AdamW
+  lr: 2e-4
+  betas: [0.8, 0.99]
+  weight_decay: 0.01
+
+dataloader:
+  batch_size: 2
+
+lr_scheduler:
+  _target_: torch.optim.lr_scheduler.StepLR
+  gamma: 0.999
+  step_size: 6525
+
+trainer:
+  device: cuda
+  n_epochs: 400
+  epoch_len: null
+  early_stop: 0
+  log_step: 500
+  save_period: 100
+
+writer:
+  mode: online
+  run_name: hifigan-quality

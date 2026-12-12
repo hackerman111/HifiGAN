@@ -40,11 +40,12 @@ class WandBWriter:
         try:
             import wandb
 
-            wandb.login()
+            if mode == "online":
+                wandb.login()
 
             self.run_id = run_id
 
-            wandb.init(
+            self.run = wandb.init(
                 project=project_name,
                 entity=entity,
                 config=project_config,
@@ -55,6 +56,7 @@ class WandBWriter:
                 save_code=kwargs.get("save_code", False),
             )
             self.wandb = wandb
+            self._step_offset = None if self.run.resumed else 0
 
         except ImportError:
             logger.warning("For use wandb install it via \n\t pip install wandb")
@@ -101,6 +103,15 @@ class WandBWriter:
         """
         return f"{object_name}_{self.mode}"
 
+    def _log(self, payload):
+        if self._step_offset is None:
+            self._step_offset = max(0, self.run.step - self.step)
+        self.run.log(
+            {"training_step": self.step, **payload},
+            step=self.step + self._step_offset,
+            commit=False,
+        )
+
     def add_checkpoint(self, checkpoint_path, save_dir):
         """
         Log checkpoints to the experiment tracker.
@@ -122,12 +133,7 @@ class WandBWriter:
             scalar_name (str): name of the scalar to use in the tracker.
             scalar (float): value of the scalar.
         """
-        self.wandb.log(
-            {
-                self._object_name(scalar_name): scalar,
-            },
-            step=self.step,
-        )
+        self._log({self._object_name(scalar_name): scalar})
 
     def add_scalars(self, scalars):
         """
@@ -136,12 +142,11 @@ class WandBWriter:
         Args:
             scalars (dict): dict, containing scalar name and value.
         """
-        self.wandb.log(
+        self._log(
             {
                 self._object_name(scalar_name): scalar
                 for scalar_name, scalar in scalars.items()
-            },
-            step=self.step,
+            }
         )
 
     def add_image(self, image_name, image):
@@ -153,28 +158,32 @@ class WandBWriter:
             image (Path | ndarray | Image): image in the WandB-friendly
                 format.
         """
-        self.wandb.log(
-            {self._object_name(image_name): self.wandb.Image(image)}, step=self.step
-        )
+        self._log({self._object_name(image_name): self.wandb.Image(image)})
 
     def add_audio(self, audio_name, audio, sample_rate=None):
-        """
-        Log an audio to the experiment tracker.
-
-        Args:
-            audio_name (str): name of the audio to use in the tracker.
-            audio (Path | ndarray): audio in the WandB-friendly format.
-            sample_rate (int): audio sample rate.
-        """
         audio = audio.detach().cpu().numpy().T
-        self.wandb.log(
+        self._log(
             {
                 self._object_name(audio_name): self.wandb.Audio(
                     audio, sample_rate=sample_rate
                 )
-            },
-            step=self.step,
+            }
         )
+
+    def add_audios(self, audios):
+        """Log several audio clips together at the current W&B step.
+
+        Args:
+            audios (iterable): tuples of (name, tensor, sample_rate).
+        """
+        payload = {}
+        for audio_name, audio, sample_rate in audios:
+            audio = audio.detach().cpu().numpy().T
+            payload[self._object_name(audio_name)] = self.wandb.Audio(
+                audio, sample_rate=sample_rate
+            )
+        if payload:
+            self._log(payload)
 
     def add_text(self, text_name, text):
         """
@@ -184,9 +193,7 @@ class WandBWriter:
             text_name (str): name of the text to use in the tracker.
             text (str): text content.
         """
-        self.wandb.log(
-            {self._object_name(text_name): self.wandb.Html(text)}, step=self.step
-        )
+        self._log({self._object_name(text_name): self.wandb.Html(text)})
 
     def add_histogram(self, hist_name, values_for_hist, bins=None):
         """
@@ -205,7 +212,7 @@ class WandBWriter:
 
         hist = self.wandb.Histogram(np_histogram=np_hist)
 
-        self.wandb.log({self._object_name(hist_name): hist}, step=self.step)
+        self._log({self._object_name(hist_name): hist})
 
     def add_table(self, table_name, table: pd.DataFrame):
         """
@@ -215,10 +222,7 @@ class WandBWriter:
             table_name (str): name of the table to use in the tracker.
             table (DataFrame): table content.
         """
-        self.wandb.log(
-            {self._object_name(table_name): self.wandb.Table(dataframe=table)},
-            step=self.step,
-        )
+        self._log({self._object_name(table_name): self.wandb.Table(dataframe=table)})
 
     def add_images(self, image_names, images):
         raise NotImplementedError()

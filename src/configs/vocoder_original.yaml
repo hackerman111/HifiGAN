@@ -1,0 +1,46 @@
+defaults:
+  - vocoder
+  - _self_
+
+optimizer:
+  _target_: torch.optim.AdamW
+  lr: 2e-4
+  betas: [0.8, 0.99]
+  weight_decay: 0.01
+
+dataloader:
+  batch_size: 16
+  num_workers: 4
+  pin_memory: true
+
+lr_scheduler:
+  _target_: torch.optim.lr_scheduler.StepLR
+  gamma: 0.999
+  step_size: 815
+
+gan:
+  segment_size: 8192
+  mel:
+    sr: 22050
+    win_length: 1024
+    hop_length: 256
+    n_fft: 1024
+    f_min: 0
+    f_max: 8000
+    n_mels: 80
+    power: 1.0
+
+trainer:
+  device: cuda
+  seed: 1234
+  n_epochs: 3100
+  epoch_len: null
+  log_step: 100
+  save_period: 100
+  compile_generator: false
+
+writer:
+  project_name: hifigan
+  run_name: hifigan-v1-original
+  mode: online
+  log_checkpoints: true

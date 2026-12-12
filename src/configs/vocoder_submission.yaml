@@ -1,0 +1,16 @@
+defaults:
+  - vocoder_original
+  - _self_
+
+dataloader:
+  num_workers: 2
+
+trainer:
+  seed: 1
+  n_epochs: 400
+  log_step: 500
+  early_stop: 0
+  compile_generator: true
+
+writer:
+  run_name: hifigan-hw3

@@ -1,0 +1,14 @@
+train:
+  _target_: src.datasets.LJSpeech
+  dataset_path: ${oc.env:LJSPEECH_DATA_DIR,LJSpeech-1.1}
+  read_dump: null
+  split: train
+  split_seed: 42
+  val_size: 50
+val:
+  _target_: src.datasets.LJSpeech
+  dataset_path: ${datasets.train.dataset_path}
+  read_dump: ${datasets.train.read_dump}
+  split: val
+  split_seed: ${datasets.train.split_seed}
+  val_size: ${datasets.train.val_size}

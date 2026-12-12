@@ -327,8 +327,8 @@ class BaseTrainer:
 
             if not_improved_count >= self.early_stop:
                 self.logger.info(
-                    "Validation performance didn't improve for {} epochs. "
-                    "Training stops.".format(self.early_stop)
+                    f"Validation performance didn't improve for {self.early_stop} epochs. "
+                    "Training stops."
                 )
                 stop_process = True
         return best, stop_process, not_improved_count
@@ -501,9 +501,13 @@ class BaseTrainer:
         """
         resume_path = str(resume_path)
         self.logger.info(f"Loading checkpoint: {resume_path} ...")
-        checkpoint = torch.load(resume_path, self.device)
+        # TODO не забыть убрать weight_only после дообучения
+        checkpoint = torch.load(resume_path, self.device, weights_only=False)
         self.start_epoch = checkpoint["epoch"] + 1
-        if checkpoint["monitor_best"] is not None:
+        saved_monitor = checkpoint["config"].get("trainer", {}).get(
+            "monitor", self.monitor
+        )
+        if saved_monitor == self.monitor and checkpoint["monitor_best"] is not None:
             self.mnt_best = checkpoint["monitor_best"]
 
         # load architecture params from checkpoint.

@@ -1,0 +1,30 @@
+defaults:
+  - vocoder_original
+  - _self_
+
+datasets:
+  train:
+    waveform_transform:
+      _target_: src.transforms.low_pitch.RandomPlaybackSpeed
+      probability: 0.4
+      semitones: [-2, -4, -6, -8, 4]
+  val_low:
+    _target_: src.datasets.LJSpeech
+    dataset_path: ${datasets.val.dataset_path}
+    read_dump: ${datasets.val.read_dump}
+    split: ${datasets.val.split}
+    split_seed: ${datasets.val.split_seed}
+    val_size: ${datasets.val.val_size}
+    waveform_transform:
+      _target_: src.transforms.low_pitch.RandomPlaybackSpeed
+      probability: 1.0
+      semitones: [-4]
+
+trainer:
+  seed: 1
+  n_epochs: 340
+  save_period: 5
+  compile_generator: true
+
+writer:
+  run_name: hifigan-bass

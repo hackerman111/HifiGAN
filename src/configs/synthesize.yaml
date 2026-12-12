@@ -1,0 +1,12 @@
+defaults:
+  - inference
+  - datasets: custom_dir
+  - _self_
+
+inferencer:
+  from_pretrained: saved/submission/generator.pth
+  save_path: outputs/synthesis
+  resynthesize: false
+  text: null
+  acoustic_cache: saved/acoustic
+  seed: 42
