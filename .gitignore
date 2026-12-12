@@ -109,6 +109,23 @@ wandb/
 outputs/
 LJSpeech-1.1/
 
+# Local datasets, downloaded checkpoints and model caches
+/test_data/
+/test_audio/
+/LibriSpeech/
+/models/
+/test-other.tar
+/test-other.tar.gz
+/utmos22*.pt
+/utmos22*.pt.*
+/.tmp_*/
+
+# Keep only the utility files used by Demo.ipynb in the public repository.
+/scripts/*
+!/scripts/download_resources.py
+!/scripts/export_generator.py
+!/scripts/evaluate.py
+
 # editor, os cache directory
 .vscode/
 .idea/
