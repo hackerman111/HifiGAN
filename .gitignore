@@ -114,15 +114,20 @@ LJSpeech-1.1/
 /test_audio/
 /LibriSpeech/
 /models/
+/report/
+/report.pdf
+/Hifivc_res/
 /test-other.tar
 /test-other.tar.gz
 /utmos22*.pt
 /utmos22*.pt.*
 /.tmp_*/
 
-# Keep only the utility files used by Demo.ipynb in the public repository.
+# Project utilities for training and inference
 /scripts/*
+!/scripts/__init__.py
 !/scripts/download_resources.py
+!/scripts/download_vctk.py
 !/scripts/export_generator.py
 !/scripts/evaluate.py
 

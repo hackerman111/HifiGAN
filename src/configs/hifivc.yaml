@@ -1,0 +1,36 @@
+defaults:
+  - vocoder
+  - override /model: hifivc
+  - override /datasets: vctk
+  - _self_
+
+gan:
+  trainer: src.trainer.trainer.HiFiVCTrainer
+  segment_size: 9600
+  mel:
+    sr: 16000
+    hop_length: 320
+
+optimizer:
+  _target_: torch.optim.AdamW
+  lr: 0.0002
+  betas: [0.8, 0.99]
+
+lr_scheduler:
+  step_size: 1000
+  gamma: 0.999
+
+dataloader:
+  batch_size: 4
+
+trainer:
+  epoch_len: null
+  device_tensors: [labels, content, speaker]
+  test_audio_dir: null
+
+writer:
+  project_name: hifivc
+  run_name: hifivc-${model.asr}-vctk-${now:%Y%m%d-%H%M%S}
+  audio_sample_rate: 16000
+  mode: online
+  log_checkpoints: false

@@ -17,12 +17,14 @@ def load_audio(path, rate):
     return mono
 
 
-def evaluate(generated_dir, reference_dir=None, device="auto"):
+def evaluate(generated_dir, reference_dir=None, device="auto", checkpoint=None):
     files = sorted(generated_dir.glob("*.wav"))
     if not files:
         raise ValueError(f"No WAV files in {generated_dir}")
     rate = 16000
-    utmos = UTMOSMetric(name="UTMOS", sample_rate=rate, device=device)
+    utmos = UTMOSMetric(
+        name="UTMOS", sample_rate=rate, device=device, checkpoint=checkpoint
+    )
     rows = []
     for path in files:
         audio = load_audio(path, rate)
@@ -46,8 +48,11 @@ def main():
     parser.add_argument("--references", type=Path)
     parser.add_argument("--output", type=Path, default=Path("metrics.csv"))
     parser.add_argument("--device", default="auto")
+    parser.add_argument("--utmos-checkpoint", type=Path)
     args = parser.parse_args()
-    scores = evaluate(args.generated, args.references, args.device)
+    scores = evaluate(
+        args.generated, args.references, args.device, args.utmos_checkpoint
+    )
     args.output.parent.mkdir(parents=True, exist_ok=True)
     scores.to_csv(args.output, index=False)
     print(scores.round(3).to_string(index=False))

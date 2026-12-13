@@ -1,0 +1,3 @@
+speechbrain==1.1.2
+nemo_toolkit[asr]==2.4.0
+pyarrow==19.0.1

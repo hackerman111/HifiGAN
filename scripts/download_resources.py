@@ -14,8 +14,10 @@ CHECKPOINTS = {
     "bass": "checkpoint-epoch340.pth",
     "bass-stft": "model_best.pth",
     "bass-stft-cont": "model_best.pth",
+    "hifivc": "model_best.pth",
 }
 YANDEX_HOSTS = {
+    "disk.360.yandex.ru",
     "disk.yandex.ru",
     "disk.yandex.com",
     "disk.yandex.kz",
@@ -51,16 +53,21 @@ def extract(url, destination):
             zipped.extractall(root)
 
 
-def fetch_generator(tag, epoch, destination):
-    """Download a training checkpoint from Hugging Face and keep only the generator."""
+def fetch_checkpoint(tag, epoch):
     from huggingface_hub import hf_hub_download
-
-    from scripts.export_generator import export
 
     name = f"checkpoint-epoch{epoch}.pth" if epoch else CHECKPOINTS[tag]
     checkpoint = hf_hub_download(HF_REPO, f"{tag}/{name}")
+    return Path(checkpoint).absolute()
+
+
+def fetch_generator(tag, epoch, destination):
+    """Download a HiFi-GAN checkpoint and keep only the generator."""
+    from scripts.export_generator import export
+
+    checkpoint = fetch_checkpoint(tag, epoch)
     output = destination / "generator.pth"
-    export(Path(checkpoint), output)
+    export(checkpoint, output)
     return output.resolve()
 
 
@@ -79,7 +86,7 @@ def main():
     parser = argparse.ArgumentParser(
         description="Download the HW3 resources or course dataset."
     )
-    parser.add_argument("kind", choices=["resources", "dataset"])
+    parser.add_argument("kind", choices=["resources", "checkpoint", "dataset"])
     parser.add_argument("--url")
     parser.add_argument("--output", type=Path)
     parser.add_argument("--tag", choices=sorted(CHECKPOINTS), default="baseline",
@@ -88,8 +95,14 @@ def main():
                         help="use checkpoint-epoch<N>.pth instead of the tag default")
     args = parser.parse_args()
     if args.kind == "resources":
+        if args.tag == "hifivc":
+            parser.error("Use checkpoint --tag hifivc for voice conversion weights")
         destination = args.output or Path("saved/submission")
         print(fetch_generator(args.tag, args.epoch, destination))
+    elif args.kind == "checkpoint":
+        if args.output is not None:
+            parser.error("The checkpoint command returns the path in the Hugging Face cache")
+        print(fetch_checkpoint(args.tag, args.epoch))
     else:
         if not args.url:
             parser.error("dataset requires --url")

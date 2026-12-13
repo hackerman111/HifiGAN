@@ -1,0 +1,20 @@
+train:
+  _target_: src.datasets.vctk.VCTKVoiceDataset
+  dataset_path: data/VCTK-Corpus-0.92
+  cache_dir: data/vctk_hifivc_${model.asr}
+  asr: ${model.asr}
+  split: train
+  segment_size: ${gan.segment_size}
+  val_speakers: 8
+  split_seed: 42
+
+val:
+  _target_: src.datasets.vctk.VCTKVoiceDataset
+  dataset_path: ${datasets.train.dataset_path}
+  cache_dir: ${datasets.train.cache_dir}
+  asr: ${model.asr}
+  split: val
+  segment_size: ${gan.segment_size}
+  val_speakers: ${datasets.train.val_speakers}
+  split_seed: ${datasets.train.split_seed}
+  val_utterances: 8

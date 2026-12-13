@@ -261,6 +261,10 @@ class HiFiGANTrainer(Trainer):
             discriminator.train(was_training)
         return losses
 
+    def _generate(self, generator, audio, real_mel, batch):
+        n_frames = audio.size(-1) // self.hop_length
+        return generator(real_mel[..., :n_frames])
+
     def process_batch(self, batch, metrics: MetricTracker):
         batch = self.transform_batch(self.move_batch_to_device(batch))
         audio = self._audio_segment(batch)
@@ -270,9 +274,8 @@ class HiFiGANTrainer(Trainer):
                 real_mel = self.mel_transform(audio.squeeze(1))
             if self.is_train:
                 self.optimizer.zero_grad(set_to_none=True)
-            n_frames = audio.size(-1) // self.hop_length
             generator = self.train_generator if self.is_train else self.model
-            generated = generator(real_mel[..., :n_frames])
+            generated = self._generate(generator, audio, real_mel, batch)
             if generated.shape != audio.shape:
                 raise ValueError(
                     f"Generator returned {generated.shape}, expected {audio.shape}"
@@ -328,3 +331,11 @@ class HiFiGANTrainer(Trainer):
                 self.discriminator_scheduler.load_state_dict(
                     checkpoint["discriminator_scheduler"]
                 )
+
+
+class HiFiVCTrainer(HiFiGANTrainer):
+    def _generate(self, generator, audio, real_mel, batch):
+        return generator(batch["content"], batch["speaker"])
+
+    def _log_batch(self, batch_idx, batch, mode="train"):
+        Trainer._log_batch(self, batch_idx, batch, mode)

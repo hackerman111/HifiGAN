@@ -46,29 +46,31 @@ class MRF(nn.Module):
 
 
 class Generator(nn.Module):
-    def __init__(self):
+    def __init__(
+        self, in_channels=80, initial_channels=512, upsample_rates=(8, 8, 2, 2)
+    ):
         super().__init__()
-        self.input_conv = weight_norm(nn.Conv1d(80, 512, 7, padding=3))
+        self.input_conv = weight_norm(
+            nn.Conv1d(in_channels, initial_channels, 7, padding=3)
+        )
         self.stages = nn.Sequential()
-        for channels, stride, kernel_size in (
-            (512, 8, 16),
-            (256, 8, 16),
-            (128, 2, 4),
-            (64, 2, 4),
-        ):
+        channels = initial_channels
+        for stride in upsample_rates:
+            padding = stride // 2
             upsample = nn.ConvTranspose1d(
                 channels,
                 channels // 2,
-                kernel_size,
+                stride + 2 * padding,
                 stride,
-                padding=(kernel_size - stride) // 2,
+                padding=padding,
             )
             self.stages.append(
                 nn.Sequential(
                     nn.LeakyReLU(0.1), weight_norm(upsample), MRF(channels // 2)
                 )
             )
-        self.output_conv = weight_norm(nn.Conv1d(32, 1, 7, padding=3))
+            channels //= 2
+        self.output_conv = weight_norm(nn.Conv1d(channels, 1, 7, padding=3))
 
     def forward(self, mel):
         x = self.stages(self.input_conv(mel))

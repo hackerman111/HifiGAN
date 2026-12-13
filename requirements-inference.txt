@@ -1,0 +1,11 @@
+# Minimal dependencies for synthesize.py and scripts/evaluate.py.
+# torch/torchaudio are left unpinned so an existing install (e.g. Google Colab) is reused.
+torch
+torchaudio
+hydra-core==1.3.2
+omegaconf==2.3.0
+librosa
+soundfile
+pandas
+tqdm
+huggingface_hub

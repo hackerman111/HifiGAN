@@ -2,7 +2,7 @@ import warnings
 
 import hydra
 import torch
-from hydra.utils import instantiate
+from hydra.utils import get_class, instantiate
 from omegaconf import OmegaConf
 
 from src.datasets.data_utils import get_dataloaders
@@ -62,7 +62,7 @@ def main(config):
     trainer_class = Trainer
     gan_kwargs = {}
     if gan is not None:
-        trainer_class = HiFiGANTrainer
+        trainer_class = get_class(gan.trainer) if "trainer" in gan else HiFiGANTrainer
         discriminator = instantiate(gan.discriminator).to(device)
         discriminator_optimizer = instantiate(
             gan.optimizer, params=discriminator.parameters()

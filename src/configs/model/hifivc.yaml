@@ -1,0 +1,3 @@
+_target_: src.model.hifivc.HiFiVCGenerator
+initial_channels: 256
+asr: conformer
